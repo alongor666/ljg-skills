@@ -37,23 +37,6 @@ user_invocable: true
 
 Q 怎么提、A 怎么收口的具体模式见 `References/QuestionDesign.md`。
 
-## Voice Notification
-
-执行 workflow 时：
-
-```bash
-curl -s -X POST http://localhost:31337/notify \
-  -H "Content-Type: application/json" \
-  -d '{"message": "Running Extract in ljg-qa"}' \
-  > /dev/null 2>&1 &
-```
-
-输出文本：
-
-```
-Running **Extract** in **ljg-qa**...
-```
-
 ## 输出
 
 - 格式：org-mode（`*bold*`，禁 markdown 语法）
@@ -67,8 +50,8 @@ Running **Extract** in **ljg-qa**...
 ```
 User: /ljg-qa https://example.com/article
 → WebFetch 获取
-→ 找观点骨架 → 设计 Q 链 → 写 A 三段
-→ org-mode 输出到 ~/Downloads/
+→ 找观点骨架 → 设计 Q 链 → 写 A 四段（结论 / 形式化 / 论证步 / 边界）
+→ org-mode 输出到 ~/Documents/notes/
 ```
 
 *Example 2: 论文 PDF*

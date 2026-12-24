@@ -2,24 +2,13 @@
 
 把一份信息抽成 Q-A 链。
 
-## Voice Notification
-
-```bash
-curl -s -X POST http://localhost:31337/notify \
-  -H "Content-Type: application/json" \
-  -d '{"message": "Running Extract in ljg-qa"}' \
-  > /dev/null 2>&1 &
-```
-
-输出文本：`Running **Extract** in **ljg-qa**...`
-
 ## Step 1: 获取内容
 
 按输入类型走：
 
 | 输入 | 工具 | 注意 |
 |------|------|------|
-| URL（普通网页） | WebFetch | 需要登录的页面用 markdown-proxy |
+| URL（普通网页） | WebFetch | 需要登录的页面优先用环境可用的登录抓取工具（如 `markdown-proxy`）；不可用时请用户直接提供正文或本地文件 |
 | arxiv 链接 | WebFetch（HTML 版） | 拿 abstract + 方法 + 实验段 |
 | PDF / 本地文件 | Read | 大 PDF 用 pages 参数分段读 |
 | 直接文本 | 跳过 | 直接进入 Step 2 |

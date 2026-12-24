@@ -9,7 +9,7 @@ user_invocable: true
 
 <example>
 User: Deeply explain the word "Serendipity".
-Assistant: [Calls ljg-explain-words with "Serendipity"]
+Assistant: [Calls ljg-word with "Serendipity"]
 </example>
 
 ## Instructions

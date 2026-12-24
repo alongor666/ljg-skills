@@ -9,9 +9,9 @@ version: "1.0.1"
 
 一条命令完成：解词 → 铸信息图。支持多词并行。
 
-## 模式
+## 执行边界
 
-**强制 NATIVE 模式。** 本 workflow 是纯 skill 管道（ljg-word → ljg-card -i），不需要 Algorithm 的七步流程。直接按下方执行步骤调用 skill，不走 OBSERVE/THINK/PLAN/BUILD/EXECUTE/VERIFY/LEARN。
+本工作流是双阶段管道（`ljg-word` → `ljg-card -i`），直接按下方步骤执行，无需额外的通用多步规划模板。
 
 ## 参数
 
@@ -40,9 +40,9 @@ version: "1.0.1"
 
 以步骤 A 的解析内容为输入，调用 Skill tool 执行 `ljg-card -i`。生成 PNG 文件到 `~/Downloads/`。
 
-### 3. 多词并行
+### 3. 多词调度
 
-多个单词时，每个单词启动一个 Agent subagent 并行处理（每个 subagent 内部 A→B 串行）。
+多个单词之间相互独立：如当前运行环境支持且在并发容量/授权允许范围内可并行处理（每个单词内部仍保持 A→B 串行），否则按顺序逐词完成。
 
 ### 4. 汇总报告
 

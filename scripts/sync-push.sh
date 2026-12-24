@@ -1,14 +1,29 @@
 #!/bin/bash
-# Usage: sync-push.sh <skill-name> <commit-message>
-# Syncs a local ljg-* skill to the repo and pushes.
+# Usage: sync-push.sh [--dry-run] <skill-name> <commit-message>
+# Syncs a local ljg-* skill to a target ljg-skills repo and pushes.
 # Auto-bumps patch version in marketplace.json and plugin.json.
+#
+# Optional env overrides:
+#   REPO  - local ljg-skills checkout (default: "$HOME/.claude/ljg-skills-repo")
+#   LOCAL - local skill source dir (default: "$HOME/.claude/skills/<skill-name>")
 
 set -euo pipefail
 
+DRY_RUN=0
+if [ "${1:-}" = "--dry-run" ]; then
+  DRY_RUN=1
+  shift
+fi
+
+if [ "$#" -lt 2 ]; then
+  echo "Usage: $0 [--dry-run] <skill-name> <commit-message>" >&2
+  exit 2
+fi
+
 SKILL="$1"
 MSG="$2"
-REPO="$HOME/.claude/ljg-skills-repo"
-LOCAL="$HOME/.claude/skills/$SKILL"
+REPO="${REPO:-$HOME/.claude/ljg-skills-repo}"
+LOCAL="${LOCAL:-$HOME/.claude/skills/$SKILL}"
 TARGET="$REPO/skills/$SKILL"
 
 if [ ! -d "$LOCAL" ]; then
@@ -16,7 +31,31 @@ if [ ! -d "$LOCAL" ]; then
   exit 1
 fi
 
+if [ ! -d "$REPO/.git" ] && [ ! -f "$REPO/.git" ]; then
+  echo "ERROR: $REPO is not a git repository" >&2
+  exit 1
+fi
+
 cd "$REPO"
+ORIGIN_URL=$(git remote get-url origin 2>/dev/null || echo "")
+if [[ "$ORIGIN_URL" != *"ljg-skills"* ]]; then
+  echo "ERROR: $REPO origin '$ORIGIN_URL' is not an ljg-skills repository" >&2
+  exit 1
+fi
+
+if [ "$DRY_RUN" = "1" ]; then
+  echo "[dry-run] target repo: $REPO (origin: $ORIGIN_URL)"
+  echo "[dry-run] source: $LOCAL -> target: $TARGET"
+  rsync -av --dry-run --delete --exclude='.git' "$LOCAL/" "$TARGET/"
+  echo "[dry-run] would commit with message: $MSG"
+  exit 0
+fi
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "ERROR: working tree in $REPO is dirty; commit or stash first." >&2
+  exit 1
+fi
+
 git pull --rebase --quiet
 rsync -av --delete --exclude='.git' "$LOCAL/" "$TARGET/"
 

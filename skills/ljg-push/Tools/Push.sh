@@ -1,18 +1,24 @@
 #!/bin/bash
-# ljg-push: sync updated ljg-* skills to github repo (ljg-skills),
-# pushing to master (org-mode style) then md (markdown style).
+# ljg-push: sync updated ljg-* skills to a target ljg-skills git repo,
+# syncing master (org-mode style) then md (markdown style).
+#
+# Configuration via environment variables (optional overrides):
+#   SKILLS_REPO  - local target git repo path (default: "$HOME/code/ljg-skills")
+#   SKILLS_LOCAL - local installed skills dir (default: "$HOME/.claude/skills")
+#   REPO_URL     - git URL to clone ONLY if SKILLS_REPO does not exist
+#                  (must be set explicitly; never defaults to upstream)
 #
 # Usage:
-#   bash Push.sh             # detect + push both branches
-#   bash Push.sh --dry-run   # show what would happen, don't push
+#   bash Push.sh --dry-run   # preview what would sync, do not commit or push
+#   bash Push.sh             # detect + sync + push both branches
 #   bash Push.sh --force     # skip detect, sync all ljg-* skills
 
 set -euo pipefail
 
-# === Configuration (HARDCODED) ===
-SKILLS_REPO="$HOME/code/ljg-skills"
-SKILLS_LOCAL="$HOME/.claude/skills"
-REPO_URL="git@github.com:lijigang/ljg-skills.git"
+# === Configuration ===
+SKILLS_REPO="${SKILLS_REPO:-$HOME/code/ljg-skills}"
+SKILLS_LOCAL="${SKILLS_LOCAL:-$HOME/.claude/skills}"
+REPO_URL="${REPO_URL:-}"
 
 # === Args ===
 DRY_RUN=0
@@ -27,8 +33,7 @@ for arg in "$@"; do
   esac
 done
 
-# dry-run implicitly bypasses README hard-gate (so users still see the warning
-# but don't have to fix it before the dry-run can complete)
+# dry-run downgrades README hard-gate to a warning so preview always completes
 if [ "$DRY_RUN" = "1" ]; then
   SKIP_README_CHECK=1
 fi
@@ -42,19 +47,29 @@ err()  { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; }
 
 setup_repo() {
   if [ ! -d "$SKILLS_REPO" ]; then
+    if [ -z "$REPO_URL" ]; then
+      err "$SKILLS_REPO does not exist and REPO_URL is not set."
+      err "Fix: clone your target repo to $SKILLS_REPO or pass REPO_URL=<your-fork-url>."
+      exit 1
+    fi
+    if [ "$DRY_RUN" = "1" ]; then
+      err "[dry-run] $SKILLS_REPO does not exist (would clone $REPO_URL)."
+      exit 1
+    fi
     log "Cloning $REPO_URL → $SKILLS_REPO"
     mkdir -p "$(dirname "$SKILLS_REPO")"
     git clone "$REPO_URL" "$SKILLS_REPO"
     return
   fi
-  # Verify it's the right repo
+  # Verify it is an ljg-skills git repository
   local actual
   actual=$(cd "$SKILLS_REPO" && git remote get-url origin 2>/dev/null || echo "")
-  if [[ "$actual" != *"lijigang/ljg-skills"* ]]; then
-    err "$SKILLS_REPO exists but origin is '$actual', not ljg-skills."
-    err "Fix: move/remove $SKILLS_REPO and re-run."
+  if [[ "$actual" != *"ljg-skills"* ]]; then
+    err "$SKILLS_REPO exists but origin is '$actual', not an ljg-skills repository."
+    err "Fix: set SKILLS_REPO to your target ljg-skills checkout."
     exit 1
   fi
+  log "Target repo: $SKILLS_REPO (origin: $actual)"
 }
 
 # Detect skills with content differences (local vs repo).
@@ -140,7 +155,7 @@ sync_skill() {
   fi
 }
 
-# Push one branch with given commit message prefix.
+# Sync and push one branch with given commit message prefix.
 push_branch() {
   local branch="$1"
   local mdize="$2"   # 0|1
@@ -148,13 +163,51 @@ push_branch() {
 
   log "=== Branch: $branch ==="
   cd "$SKILLS_REPO"
-  git checkout "$branch" 2>&1 | head -1 || true
-  git pull --rebase --quiet || {
-    warn "pull --rebase failed on $branch — trying reset --hard origin/$branch"
+
+  if [ "$DRY_RUN" = "1" ]; then
+    local orig_branch
+    orig_branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo "")
+    if ! git show-ref --verify --quiet "refs/heads/$branch"; then
+      warn "  [dry-run] local branch '$branch' does not exist — skipping"
+      return 0
+    fi
+    if [ -n "$(git status --porcelain)" ]; then
+      err "  [dry-run] working tree is dirty in $SKILLS_REPO; clean or stash before running."
+      exit 1
+    fi
+    git checkout --quiet "$branch"
+    local skills
+    if [ "$FORCE" = "1" ]; then
+      skills=$(list_all_local)
+    else
+      skills=$(detect_updates)
+    fi
+    if [ -n "$orig_branch" ] && [ "$orig_branch" != "$branch" ]; then
+      git checkout --quiet "$orig_branch"
+    fi
+    if [ -z "$skills" ]; then
+      log "  no changes for $branch"
+      return 0
+    fi
+    for name in $skills; do
+      log "  [dry-run] would sync $name$([ "$mdize" = "1" ] && echo " (mdize)")"
+    done
+    log "  [dry-run] skipping pull/bump/commit/push"
+    return 0
+  fi
+
+  if [ -n "$(git status --porcelain)" ]; then
+    err "Working tree is dirty in $SKILLS_REPO. Commit or stash changes before pushing."
+    exit 1
+  fi
+
+  git checkout "$branch" 2>&1 | head -1
+  if ! git pull --rebase --quiet; then
+    err "pull --rebase failed on $branch (possible divergence or conflict)."
     git rebase --abort 2>/dev/null || true
-    git fetch origin "$branch" --quiet
-    git reset --hard "origin/$branch"
-  }
+    err "Aborted rebase without discarding local commits. Resolve manually and re-run."
+    exit 1
+  fi
 
   local skills
   if [ "$FORCE" = "1" ]; then
@@ -170,14 +223,8 @@ push_branch() {
 
   for name in $skills; do
     log "  syncing $name$([ "$mdize" = "1" ] && echo " (mdize)")"
-    [ "$DRY_RUN" = "1" ] && continue
     sync_skill "$name" "$mdize"
   done
-
-  if [ "$DRY_RUN" = "1" ]; then
-    log "  [dry-run] skipping bump/commit/push"
-    return 0
-  fi
 
   if [ -z "$(git status --porcelain)" ]; then
     log "  no actual file changes after rsync — skipping commit"
@@ -250,20 +297,7 @@ elif [ -z "$UPDATED" ]; then
   log "  No diff vs current branch — md branch may still need attention."
 fi
 
-if [ "$DRY_RUN" = "1" ]; then
-  log "[dry-run] Would sync these skills:"
-  if [ "$FORCE" = "1" ]; then
-    list_all_local | sed 's/^/  - /'
-  elif [ -n "$UPDATED" ]; then
-    echo "$UPDATED" | sed 's/^/  - /'
-  else
-    log "  (none on current branch)"
-  fi
-fi
-
-# Always run both branches — each branch does its own detect + early-skip.
-# Don't exit early on "no master diff" because md branch may still have changes
-# (mdize transformations create per-branch divergence from the org-style local).
+# Always check both branches — each branch does its own detect + early-skip.
 push_branch master 0 "feat"
 push_branch md     1 "feat(md)"
 
