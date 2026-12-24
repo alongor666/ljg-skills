@@ -1,121 +1,62 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides repository-level guidance for coding agents working in `ljg-skills`.
 
 ## Overview
 
-This is a personal Claude Code skills repository. Each skill is a self-contained directory that can be installed to `~/.claude/skills/` to extend Claude Code's capabilities.
+`ljg-skills` is a collection of self-contained agent skills organized as a Claude Code plugin (`skills/ljg-*/`).
+
+- **Branches**: `master` (default) uses Org-mode output conventions (`.org`); `md` provides the Markdown variant (`.md`).
+- **Fork boundary**: This repository (`alongor666/ljg-skills`) is a fork of `lijigang/ljg-skills`. Remote operations, PRs, and sync scripts must target the intended fork remote explicitly—never push or open PRs against upstream unless explicitly authorized.
 
 ## Repository Structure
 
-```
+```text
 ljg-skills/
-├── ljg-*/              # Each skill is a directory with "ljg-" prefix
-│   ├── SKILL.md        # Skill definition with YAML frontmatter
-│   ├── references/     # Reference docs for complex skills
-│   ├── assets/         # Templates, images, scripts
-│   └── scripts/        # Helper scripts (bash, node)
-├── README.md
-└── .gitignore          # Ignores everything except ljg-*/ and specific files
+├── .claude-plugin/
+│   ├── plugin.json         # Plugin manifest ("skills": "./skills")
+│   └── marketplace.json    # Marketplace metadata
+├── scripts/
+│   ├── install.sh          # Install ljg-card Playwright/Chromium dependencies
+│   ├── sync-push.sh        # Legacy single-branch sync helper (requires explicit target confirmation)
+│   └── verify-repo.sh      # Isolated repo/script verification suite
+├── skills/
+│   └── ljg-*/              # Self-contained skill directories (20 skills)
+│       ├── SKILL.md        # Skill definition with YAML frontmatter (authoritative contract)
+│       ├── references/     # Optional reference docs (or References/)
+│       ├── Workflows/      # Optional multi-step workflow specs
+│       ├── assets/         # Templates, images, helper scripts
+│       └── scripts/        # Optional executable helpers (or Tools/)
+├── CLAUDE.md
+├── README.md               # Authoritative human-facing skill index & installation guide
+└── .gitignore              # Deny-all default; explicitly allowlisted via !pattern
 ```
 
-## Skill Format
+Do not duplicate the full skill catalog here; treat `skills/` and `README.md` as the source of truth so this file does not drift.
 
-Each `SKILL.md` follows this structure:
-
-```yaml
----
-name: skill-name
-description: "What this skill does. Use when user says..."
-user_invocable: true|false
-version: "x.x.x"
----
-
-# Skill content in markdown...
-```
-
-## Skill Inventory
-
-| Skill | Purpose | External Dependencies |
-|-------|---------|----------------------|
-| `ljg-card` | Content → PNG visuals (long cards, infographs, posters) | Node.js + Playwright |
-| `ljg-paper` | Academic paper analysis pipeline | None |
-| `ljg-paper-flow` | Paper workflow (paper + card combined) | None |
-| `ljg-plain` | Plain language rewriter | None |
-| `ljg-skill-map` | Visual overview of installed skills | Bash |
-| `ljg-word` | English word deep-dive | None |
-| `ljg-writes` | Writing engine for thinking through ideas | None |
-
-## Commands
-
-### Install ljg-card Dependencies
-
-`ljg-card` requires Playwright for screenshot capture:
+## Common Commands
 
 ```bash
-cd ljg-card && npm install && npx playwright install chromium
+# Run isolated repository and script verification (does not modify ~/.claude/skills or remotes)
+bash scripts/verify-repo.sh
+
+# Install ljg-card Playwright dependencies
+bash scripts/install.sh
+
+# Test ljg-skill-map scanner against this repository's skills directory (isolated)
+SKILLS_DIR="$(pwd)/skills" bash skills/ljg-skill-map/scripts/scan.sh
 ```
 
-### Test ljg-skill-map Scanner
+## Working Boundaries & Verification
 
-```bash
-bash ljg-skill-map/scripts/scan.sh
-```
-
-### Install Skills (for users)
-
-```bash
-# Copy all skills to Claude Code
-mkdir -p ~/.claude/skills
-cp -r ljg-* ~/.claude/skills/
-```
-
-## Architecture Notes
-
-### Skill Invocation
-
-- Skills with `user_invocable: true` can be triggered via `/skill-name` or natural language
-- Trigger phrases are defined in each skill's `description` field
-- Skills can call other skills via the Skill tool
-
-### Content Processing Pipeline
-
-Several skills share a common pattern for content ingestion:
-- **URL** → WebFetch
-- **File path** → Read tool
-- **Raw text** → Direct use
-
-### ljg-card Architecture
-
-The most complex skill with multiple rendering modes:
-
-1. **HTML Templates**: Stored in `assets/` (long_template.html, infograph_template.html, poster_template.html)
-2. **Capture Script**: `assets/capture.js` uses Playwright to screenshot HTML → PNG
-3. **Reference Docs**: `references/taste.md` (design guidelines), `references/mode-*.md` (mode-specific instructions)
-4. **Output**: PNG files written to `~/Downloads/`
-
-### Shared Conventions
-
-**Org-mode output** (ljg-paper, ljg-plain, ljg-writes):
-- Bold: `*text*` (single asterisk, not `**`)
-- Filenames: `{timestamp}--{title}__{type}.org`
-- Output directory: `~/Documents/notes/`
-- Timestamps: `date +%Y%m%dT%H%M%S`
-
-**ASCII Art**:
-- Allowed: `+ - | / \ > < v ^ * = ~ . : # [ ] ( ) _ , ; ! ' "`
-- Forbidden: Unicode box-drawing characters
-
-## Development Guidelines
-
-- Skills are atomic units—each skill directory is self-contained
-- Version numbers are manually maintained in SKILL.md frontmatter
-- The `.gitignore` ignores all files by default; explicitly unignore with `!pattern`
-- When modifying skill logic, update both the SKILL.md and any referenced files in `references/`
-
-## Testing Changes
-
-After modifying a skill:
-1. Copy to `~/.claude/skills/`
-2. Restart Claude Code to reload skills
-3. Test via natural language trigger or `/skill-name`
+- **Authoritative per-skill contracts**: Each skill's `SKILL.md` (and its local `references/` / `Workflows/`) defines its own output format, naming rules, and quality checks. Do not force one skill's format (e.g., Org-mode, ASCII-only) onto another (e.g., `ljg-card` outputs PNG; `ljg-present` outputs HTML).
+- **Missing external entries**: Some skills mention optional external capabilities (such as a `Research` skill, `ContentAnalysis`, `markdown-proxy`, or personal checklists outside this repo). If an external skill or file is not installed in the current environment, fall back to available local/web tools and explicitly state any coverage limitation rather than failing silently or fabricating facts.
+- **No unapproved host or remote side effects**:
+  - Do not copy over or mutate `~/.claude/skills/`, `~/.codex/skills/`, or other host skill directories without checking whether they are symlinks and getting explicit user authorization.
+  - `skills/ljg-push/Tools/Push.sh` and `scripts/sync-push.sh` mutate external git repositories and push to remotes. Always run `--dry-run` first, verify `git remote get-url origin`, and obtain explicit user confirmation before any real push.
+  - Never add calls to undocumented local services (e.g., personal localhost notification daemons) or destructive auto-recovery (`git reset --hard`) in shared scripts.
+- **Verification before delivery**:
+  - Run `bash scripts/verify-repo.sh` after editing `CLAUDE.md`, `scripts/`, or `skills/`.
+  - Distinguish clearly between documentation edits, runtime loading (e.g., whether host symlinks point to this branch/worktree), isolated script tests, and unverified runtime/model behavior.
+  - When updating a skill's logic or contract, keep its `SKILL.md`, `references/` / `Workflows/`, and `README.md` consistent.
+  - Remember `.gitignore` ignores everything by default; new top-level paths require explicit `!pattern` rules.

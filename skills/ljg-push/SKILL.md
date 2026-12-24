@@ -8,15 +8,20 @@ user_invocable: true
 
 把本地 `~/.claude/skills/ljg-*` 里改过的 skills，一键同步到 github repo，覆盖 master 和 md 两个分支。
 
-## 仓库路径（硬编码）
+## 仓库路径与远端边界
 
-```
-SKILLS_REPO="$HOME/code/ljg-skills"     # 本地工作 repo
-SKILLS_LOCAL="$HOME/.claude/skills"      # 本地 skill 源
-REPO_URL="git@github.com:lijigang/ljg-skills.git"
+可通过环境变量覆盖，默认路径：
+
+```bash
+SKILLS_REPO="${SKILLS_REPO:-$HOME/code/ljg-skills}"  # 本地目标仓库
+SKILLS_LOCAL="${SKILLS_LOCAL:-$HOME/.claude/skills}" # 本地 skill 源
+REPO_URL="${REPO_URL:-}"                             # 仅当 $SKILLS_REPO 不存在时显式提供
 ```
 
-如果 `$SKILLS_REPO` 不存在，脚本会自动 clone。如果它存在但不是 ljg-skills 的 git repo，脚本会报错退出（不破坏现有目录）。
+安全边界：
+- `$SKILLS_REPO` 不存在且未显式设置 `REPO_URL` 时，脚本报错退出（不会默认 clone 或推向上游仓库）。
+- `$SKILLS_REPO` 存在但 `origin` 不是 `ljg-skills` 仓库时，脚本报错退出（不破坏现有目录）。
+- 执行任何真实推送前，必须先跑 `--dry-run` 核对 `origin` 远端 URL 与变更技能清单，并获得用户明确确认。
 
 ## 两条分支的差异
 
@@ -68,17 +73,6 @@ md 分支同步时自动替换的字符串：
 
 碰到这些差异，脚本推完 md 分支后会列出 *仍有差异* 的文件清单，给一个 review checklist。
 
-## Voice Notification
-
-```bash
-curl -s -X POST http://localhost:31337/notify \
-  -H "Content-Type: application/json" \
-  -d '{"message": "Running Push in ljg-push"}' \
-  > /dev/null 2>&1 &
-```
-
-输出文本：`Running **Push** in **ljg-push**...`
-
 ## Examples
 
 *Example 1: 一键推送*
@@ -108,5 +102,5 @@ User: /ljg-push --dry-run
 - *untracked 杂物（如 `assets/measure.js`）会被 rsync 同步到 repo*——如果不想推，先在本地删掉，或加进 `.gitignore`
 - *自动 markdown 化只动字符串*——`*bold*` 和 org 头不动。md 分支的复杂差异（如 ljg-paper 的 `template.org` → `template.md`）需要继刚手工维护
 - *脚本会自动 bump patch version 在 plugin.json + marketplace.json*——如果你想 bump minor / major，先手动改完再跑脚本，脚本只追加 patch
-- *如果 md 分支的远端比本地新（继刚另一台机器推过）*，脚本会 `pull --rebase` 失败时尝试一次 `reset --hard origin/md` 重新应用——这会丢弃本地未推的 md 分支 commit。脚本前会提示
-- *搬迁记录*：repo 历史曾在 `~/.claude.backup-20260502/ljg-skills-repo/`（路径名带 backup 是历史遗留），2026-05-02 搬到 `~/code/ljg-skills/`
+- *如果远端比本地新且 `pull --rebase` 冲突*，脚本会自动 `git rebase --abort` 并报错退出，不会执行 `git reset --hard` 丢弃本地提交；需人工解决后再重跑
+- *路径覆盖*：多仓库/fork 环境下用 `SKILLS_REPO=/path/to/repo bash Tools/Push.sh --dry-run` 显式指向目标检出，禁止盲目推向默认远端

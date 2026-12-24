@@ -34,7 +34,7 @@ version: "1.0.0"
 
 ### 0. 接收文本
 
-- URL -> WebFetch 或 markdown-proxy 获取内容
+- URL -> WebFetch（若环境有 `markdown-proxy` 等辅助抓取工具亦可按需使用；无法抓取或需登录时请用户提供正文）
 - PDF -> Read（注意 pages 参数限制）
 - 本地文件 -> Read
 - 用户粘贴文本 -> 直接使用

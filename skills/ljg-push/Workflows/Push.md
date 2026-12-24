@@ -1,17 +1,6 @@
 # Push Workflow
 
-一键同步 ljg-* skills 到 github repo（master + md 双分支）。
-
-## Voice Notification
-
-```bash
-curl -s -X POST http://localhost:31337/notify \
-  -H "Content-Type: application/json" \
-  -d '{"message": "Running Push in ljg-push"}' \
-  > /dev/null 2>&1 &
-```
-
-输出文本：`Running **Push** in **ljg-push**...`
+同步 ljg-* skills 到目标 github repo（master + md 双分支）。
 
 ## Step 0: Pre-push README check（硬 gate）
 
@@ -37,28 +26,38 @@ bash Push.sh --skip-readme-check
 
 | 用户说 | 标志 | 效果 |
 |--------|------|------|
-| 默认 | （无标志）| README check + 检测变更 + 双分支推送 |
-| "dry-run", "看一下" | `--dry-run` | 只列出会做什么，不真推（README check 跳过）|
-| "force", "强推" | `--force` | 跳过 detect，强制 rsync 所有 ljg-* |
+| 默认 | （无标志）| 先确认 `--dry-run` 输出的远端与变更清单，获用户明确授权后再执行 README check + 双分支推送 |
+| "dry-run", "看一下" | `--dry-run` | 只列出会做什么，不拉取、不提交、不真推（README check 降级为告警）|
+| "force", "全量同步" | `--force` | 跳过 detect，全量 rsync 所有 `ljg-*`（非 `git push --force`）|
 | "README 已审" | `--skip-readme-check` | 跳过 README 一致性 gate（其他 check 仍跑）|
 
-## Step 2: 执行脚本
+## Step 2: 预演与执行脚本
+
+先执行预演，核对 `origin` 远端 URL 与受影响技能列表：
 
 ```bash
-bash ~/.claude/skills/ljg-push/Tools/Push.sh [--dry-run|--force]
+bash skills/ljg-push/Tools/Push.sh --dry-run
 ```
+
+确认目标远端（避免误推上游）并获用户明确同意后，再执行真实推送：
+
+```bash
+bash skills/ljg-push/Tools/Push.sh [--force|--skip-readme-check]
+```
+
+（若已安装到 `~/.claude/skills/ljg-push`，脚本位于该安装目录；多仓/fork 环境下可通过 `SKILLS_REPO` / `SKILLS_LOCAL` 显式指定路径。）
 
 脚本逻辑：
 
-1. *Setup*：检查 `$HOME/code/ljg-skills` 是否存在，不存在则 clone
-2. *Detect*：对比 `~/.claude/skills/ljg-*` vs `repo/skills/ljg-*`，列出有差异的
+1. *Setup*：检查 `$SKILLS_REPO`（默认 `$HOME/code/ljg-skills`）是否存在且 `origin` 为目标 `ljg-skills` 仓库；不存在时要求显式设置 `REPO_URL`，不默认 clone 上游
+2. *Detect*：对比 `$SKILLS_LOCAL/ljg-*` vs `$SKILLS_REPO/skills/ljg-*`，列出有差异的
 3. *Master 推送*：
-   - `git checkout master` + `git pull --rebase`
+   - 确认工作区干净 → `git checkout master` + `git pull --rebase`（冲突即中止，不丢弃本地提交）
    - 对每个有差异的 skill：`rsync -a --delete --exclude='.git'`
    - bump patch version (plugin.json + marketplace.json)
    - `git add` + `git commit` + `git push origin master`
 4. *Md 推送*：
-   - `git checkout md` + `git pull --rebase`
+   - `git checkout md` + `git pull --rebase`（冲突即中止）
    - 对每个有差异的 skill：rsync + 应用 markdown 化（`mdize_skill` 函数）
    - bump patch version
    - `git add` + `git commit` + `git push origin md`
@@ -88,11 +87,11 @@ md     @ v1.0.8   → pushed
 
 | 异常 | 处理 |
 |------|------|
-| repo 路径不存在 | 自动 clone，告知用户 |
+| repo 路径不存在且未设置 `REPO_URL` | 报错退出，提示显式指定目标仓库路径或 `REPO_URL` |
 | 路径存在但不是 ljg-skills repo | 报错，不破坏现有目录 |
-| `git push` 被远端拒（远端有新 commit）| 尝试 `pull --rebase`，再推；冲突时报错让用户处理 |
-| `git pull --rebase` 冲突 | 报错，列出冲突文件，提示 `rebase --abort` 或手工解决 |
-| `~/.claude/skills/ljg-*` 没有任何变更 | 输出 "Nothing to push." 退出 |
+| 目标仓库工作区有未提交改动 | 报错退出，避免覆盖或混入无关改动 |
+| `git pull --rebase` 冲突 | 自动 `rebase --abort` 并报错退出，不执行 `reset --hard`，由用户手工解决 |
+| `~/.claude/skills/ljg-*` 没有任何变更 | 输出无变更提示并正常退出 |
 
 ## 验收
 
